@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Pokédex Arena Final</title>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+
+<style>
+body{font-family:system-ui;background:#0b1220;color:white;margin:0;padding:20px}
+h1,h2{text-align:center}
+
+.controls{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:12px 0}
+input,select,button{padding:10px;border-radius:10px;border:none}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+
+.card{
+background:linear-gradient(180deg,#1f2937,#020617);
+border-radius:18px;
+padding:14px;
+border:2px solid #1f2a44;
+cursor:pointer;
+transition:.2s;
+}
+.card:hover{transform:translateY(-6px);box-shadow:0 0 18px #3b82f6aa}
+
+.statRow{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
+.bar{height:10px;background:#111827;border-radius:8px;overflow:hidden}
+.bar div{height:100%;background:linear-gradient(90deg,#60a5fa,#2563eb)}
+
+.hpbar{height:16px;background:#111;border-radius:10px;overflow:hidden;margin-top:6px}
+.hpbar div{height:100%;transition:.3s}
+
+.arena{background:#111827;padding:18px;border-radius:18px;margin-top:20px}
+.arenaRow{display:flex;justify-content:space-around;align-items:center}
+
+.overlay{
+position:fixed;inset:0;background:rgba(0,0,0,.85);
+display:none;align-items:center;justify-content:center;z-index:999;
+}
+
+.bigCard{
+background:linear-gradient(180deg,#1e293b,#020617);
+border-radius:22px;
+padding:22px;
+width:420px;
+text-align:center;
+}
+
+.report{
+background:#0f172a;
+padding:12px;
+border-radius:14px;
+margin-top:10px;
+text-align:left;
+font-size:13px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>⚔️ Pokédex Arena</h1>
+
+<div class="controls">
+<select id="pokeA"></select>
+<select id="pokeB"></select>
+<button onclick="startBattle()">Lutar</button>
+</div>
+
+<div id="arena" class="arena" style="display:none">
+<div class="arenaRow">
+<div>
+<img id="imgA" width="140">
+<div id="nameA"></div>
+<div class="hpbar"><div id="hpA"></div></div>
+</div>
+
+<div style="font-size:26px">VS</div>
+
+<div>
+<img id="imgB" width="140">
+<div id="nameB"></div>
+<div class="hpbar"><div id="hpB"></div></div>
+</div>
+</div>
+</div>
+
+<h2>📘 Pokédex</h2>
+
+<div class="controls">
+<input id="search" placeholder="Nome">
+<select id="typeFilter"><option value="">Tipo</option></select>
+<select id="genFilter"><option value="">Geração</option></select>
+
+<select id="sortAttr">
+<option value="">Ordenar por</option>
+<option value="attack">Ataque</option>
+<option value="speed">Speed</option>
+<option value="defense">Defesa</option>
+<option value="hp">HP</option>
+</select>
+</div>
+
+<div id="grid" class="grid"></div>
+
+<div class="overlay" id="overlay" onclick="this.style.display='none'">
+<div class="bigCard" id="bigCard" onclick="event.stopPropagation()"></div>
+</div>
+
+<script>
+let data=[];
+
+/* helpers */
+
+const clean=n=>n.replace(/^#+/,"");
+const img=n=>`https://img.pokemondb.net/sprites/home/normal/${clean(n).toLowerCase().replaceAll(" ","-")}.png`;
+const fallback=id=>`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
+
+/* type chart simples */
+
+const typeChart={
+electric:{water:2,flying:2,grass:.5,dragon:.5},
+water:{fire:2,rock:2,ground:2,grass:.5},
+fire:{grass:2,ice:2,bug:2,water:.5,rock:.5},
+grass:{water:2,ground:2,rock:2,fire:.5},
+ground:{electric:2,fire:2},
+ice:{dragon:2,grass:2},
+fighting:{normal:2}
+};
+
+function typeMult(att,def1,def2){
+ const a=att?.toLowerCase();
+ const m1=typeChart[a]?.[def1?.toLowerCase()] ?? 1;
+ const m2=def2 ? (typeChart[a]?.[def2.toLowerCase()] ?? 1) : 1;
+ return m1*m2;
+}
+
+/* pokedex */
+
+function statBar(v){return Math.min(100,v/2)}
+
+function bar(l,v){
+ return `<div class="statRow"><span>${l}</span><span>${v}</span></div>
+ <div class="bar"><div style="width:${statBar(v)}%"></div></div>`;
+}
+
+function render(list){
+ grid.innerHTML="";
+ list.forEach(p=>{
+  const c=document.createElement("div");
+  c.className="card";
+  c.onclick=()=>openCard(p);
+  c.innerHTML=`
+  <img src="${img(p.name)}" width=110 onerror="this.src='${fallback(p.pokedex_number)}'">
+  <strong>${p.name}</strong>
+  ${bar("HP",p.hp)}
+  ${bar("ATK",p.attack)}
+  ${bar("DEF",p.defense)}
+  ${bar("SPD",p.speed)}
+  `;
+  grid.appendChild(c);
+ });
+}
+
+function openCard(p){
+ overlay.style.display="flex";
+ bigCard.innerHTML=`
+ <h2>${p.name}</h2>
+ <img src="${img(p.name)}" width=200>
+ ${bar("HP",p.hp)}
+ ${bar("ATK",p.attack)}
+ ${bar("DEF",p.defense)}
+ ${bar("SPD",p.speed)}
+ <div class="report">Tipo: ${p.type1} ${p.type2||""}</div>
+ `;
+}
+
+/* filtros + ordenação */
+
+function apply(){
+ let list=data.filter(p=>
+ (!search.value || p.name.toLowerCase().includes(search.value.toLowerCase())) &&
+ (!typeFilter.value || p.type1===typeFilter.value || p.type2===typeFilter.value) &&
+ (!genFilter.value || p.generation==genFilter.value)
+ );
+
+ if(sortAttr.value){
+   list=list.sort((a,b)=>b[sortAttr.value]-a[sortAttr.value]);
+ }
+
+ render(list);
+}
+
+search.oninput=apply;
+typeFilter.onchange=apply;
+genFilter.onchange=apply;
+sortAttr.onchange=apply;
+
+/* batalha */
+
+function getP(id){return {...data.find(x=>x.pokedex_number==id)}}
+
+function setHP(bar,cur,max){
+ const pct=Math.max(0,cur)/max*100;
+ bar.style.width=pct+"%";
+ bar.style.background=pct>50?"#22c55e":pct>20?"#f59e0b":"#ef4444";
+}
+
+function dmg(a,b){
+ const mult=typeMult(a.type1,b.type1,b.type2);
+ return Math.max(5,Math.floor((a.attack-b.defense/2)*(0.9+Math.random()*0.2)*mult));
+}
+
+async function startBattle(){
+
+ const A=getP(pokeA.value);
+ const B=getP(pokeB.value);
+ if(!A||!B) return;
+
+ arena.style.display="block";
+
+ imgA.src=img(A.name);
+ imgB.src=img(B.name);
+ nameA.textContent=A.name;
+ nameB.textContent=B.name;
+
+ A.cur=A.hp; B.cur=B.hp;
+ A.total=0; B.total=0;
+
+ setHP(hpA,A.cur,A.hp);
+ setHP(hpB,B.cur,B.hp);
+
+ for(let i=0;i<12;i++){
+  await new Promise(r=>setTimeout(r,500));
+
+  if(A.speed>=B.speed){
+   let d=dmg(A,B); B.cur-=d; A.total+=d; setHP(hpB,B.cur,B.hp);
+   if(B.cur<=0) break;
+   d=dmg(B,A); A.cur-=d; B.total+=d; setHP(hpA,A.cur,A.hp);
+  } else {
+   let d=dmg(B,A); A.cur-=d; B.total+=d; setHP(hpA,A.cur,A.hp);
+   if(A.cur<=0) break;
+   d=dmg(A,B); B.cur-=d; A.total+=d; setHP(hpB,B.cur,B.hp);
+  }
+ }
+
+ showResult(A,B);
+}
+
+/* resultado final */
+
+function showResult(A,B){
+
+ const mA=typeMult(A.type1,B.type1,B.type2);
+ const mB=typeMult(B.type1,A.type1,A.type2);
+
+ let vantagem="Nenhuma vantagem clara";
+ if(mA>mB) vantagem=A.name+" tem vantagem de tipo";
+ if(mB>mA) vantagem=B.name+" tem vantagem de tipo";
+
+ const winner=A.cur>0?A:B;
+
+ overlay.style.display="flex";
+
+ bigCard.innerHTML=`
+<h2>🏆 ${winner.name} venceu</h2>
+<img src="${img(winner.name)}" width=200>
+
+<div class="report">
+<b>Vantagem de tipo:</b><br>
+${vantagem}
+</div>
+
+<div class="report">
+<b>${A.name}</b><br>
+HP ${A.hp} | ATK ${A.attack} | DEF ${A.defense} | SPD ${A.speed}<br><br>
+
+<b>${B.name}</b><br>
+HP ${B.hp} | ATK ${B.attack} | DEF ${B.defense} | SPD ${B.speed}
+</div>
+`;
+}
+
+/* load */
+
+Papa.parse("pokemon.csv",{
+ download:true,
+ header:true,
+ dynamicTyping:true,
+ skipEmptyLines:true,
+ complete:r=>{
+  data=r.data.filter(p=>p.name&&p.pokedex_number&&p.type1);
+
+  const types=new Set();
+  const gens=new Set();
+
+  data.forEach(p=>{
+   p.name=clean(p.name);
+   pokeA.innerHTML+=`<option value="${p.pokedex_number}">${p.name}</option>`;
+   pokeB.innerHTML+=`<option value="${p.pokedex_number}">${p.name}</option>`;
+   types.add(p.type1); if(p.type2) types.add(p.type2);
+   gens.add(p.generation);
+  });
+
+  types.forEach(t=>typeFilter.innerHTML+=`<option>${t}</option>`);
+  gens.forEach(g=>genFilter.innerHTML+=`<option>${g}</option>`);
+
+  render(data);
+ }
+});
+</script>
+</body>
+</html>
