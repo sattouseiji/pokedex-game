@@ -35,8 +35,14 @@ transition:.2s;
 .arenaRow{display:flex;justify-content:space-around;align-items:center}
 
 .overlay{
-position:fixed;inset:0;background:rgba(0,0,0,.85);
+position:fixed;inset:0;background:rgba(0,0,0,.88);
 display:none;align-items:center;justify-content:center;z-index:999;
+}
+
+.overlayWrap{
+display:flex;
+gap:18px;
+align-items:stretch;
 }
 
 .bigCard{
@@ -47,8 +53,18 @@ width:420px;
 text-align:center;
 }
 
+.logCard{
+background:linear-gradient(180deg,#0f172a,#020617);
+border-radius:22px;
+padding:18px;
+width:360px;
+overflow:auto;
+font-size:13px;
+border:2px solid #1f2a44;
+}
+
 .report{
-background:#0f172a;
+background:#020617;
 padding:12px;
 border-radius:14px;
 margin-top:10px;
@@ -105,11 +121,15 @@ font-size:13px;
 <div id="grid" class="grid"></div>
 
 <div class="overlay" id="overlay" onclick="this.style.display='none'">
-<div class="bigCard" id="bigCard" onclick="event.stopPropagation()"></div>
+<div class="overlayWrap" onclick="event.stopPropagation()">
+<div class="bigCard" id="bigCard"></div>
+<div class="logCard" id="logCard"></div>
+</div>
 </div>
 
 <script>
 let data=[];
+let battleLogs=[];
 
 /* helpers */
 
@@ -117,7 +137,7 @@ const clean=n=>n.replace(/^#+/,"");
 const img=n=>`https://img.pokemondb.net/sprites/home/normal/${clean(n).toLowerCase().replaceAll(" ","-")}.png`;
 const fallback=id=>`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
 
-/* type chart simples */
+/* type chart */
 
 const typeChart={
 electric:{water:2,flying:2,grass:.5,dragon:.5},
@@ -163,8 +183,12 @@ function render(list){
  });
 }
 
+/* abrir pokedex — SEM logCard */
+
 function openCard(p){
  overlay.style.display="flex";
+ logCard.style.display="none";
+
  bigCard.innerHTML=`
  <h2>${p.name}</h2>
  <img src="${img(p.name)}" width=200>
@@ -176,7 +200,7 @@ function openCard(p){
  `;
 }
 
-/* filtros + ordenação */
+/* filtros */
 
 function apply(){
  let list=data.filter(p=>
@@ -212,7 +236,13 @@ function dmg(a,b){
  return Math.max(5,Math.floor((a.attack-b.defense/2)*(0.9+Math.random()*0.2)*mult));
 }
 
+function pushLog(t){ battleLogs.push(t); }
+
 async function startBattle(){
+
+ logCard.style.display="block";
+ battleLogs=[];
+ pushLog("⚔️ BATALHA INICIADA");
 
  const A=getP(pokeA.value);
  const B=getP(pokeB.value);
@@ -226,29 +256,55 @@ async function startBattle(){
  nameB.textContent=B.name;
 
  A.cur=A.hp; B.cur=B.hp;
- A.total=0; B.total=0;
 
  setHP(hpA,A.cur,A.hp);
  setHP(hpB,B.cur,B.hp);
 
- for(let i=0;i<12;i++){
+ for(let round=1;round<=12;round++){
   await new Promise(r=>setTimeout(r,500));
+  pushLog(`<br>— Turno ${round} —`);
 
   if(A.speed>=B.speed){
-   let d=dmg(A,B); B.cur-=d; A.total+=d; setHP(hpB,B.cur,B.hp);
+
+   let mult=typeMult(A.type1,B.type1,B.type2);
+   let d=dmg(A,B);
+   B.cur-=d;
+   setHP(hpB,B.cur,B.hp);
+   pushLog(`➡️ ${A.name} atacou ${B.name}`);
+   pushLog(`Dano: ${d} | Mult: ${mult.toFixed(2)} | HP restante: ${Math.max(0,B.cur)}`);
    if(B.cur<=0) break;
-   d=dmg(B,A); A.cur-=d; B.total+=d; setHP(hpA,A.cur,A.hp);
+
+   mult=typeMult(B.type1,A.type1,A.type2);
+   d=dmg(B,A);
+   A.cur-=d;
+   setHP(hpA,A.cur,A.hp);
+   pushLog(`➡️ ${B.name} atacou ${A.name}`);
+   pushLog(`Dano: ${d} | Mult: ${mult.toFixed(2)} | HP restante: ${Math.max(0,A.cur)}`);
+
   } else {
-   let d=dmg(B,A); A.cur-=d; B.total+=d; setHP(hpA,A.cur,A.hp);
+
+   let mult=typeMult(B.type1,A.type1,A.type2);
+   let d=dmg(B,A);
+   A.cur-=d;
+   setHP(hpA,A.cur,A.hp);
+   pushLog(`➡️ ${B.name} atacou ${A.name}`);
+   pushLog(`Dano: ${d} | Mult: ${mult.toFixed(2)} | HP restante: ${Math.max(0,A.cur)}`);
    if(A.cur<=0) break;
-   d=dmg(A,B); B.cur-=d; A.total+=d; setHP(hpB,B.cur,B.hp);
+
+   mult=typeMult(A.type1,B.type1,B.type2);
+   d=dmg(A,B);
+   B.cur-=d;
+   setHP(hpB,B.cur,B.hp);
+   pushLog(`➡️ ${A.name} atacou ${B.name}`);
+   pushLog(`Dano: ${d} | Mult: ${mult.toFixed(2)} | HP restante: ${Math.max(0,B.cur)}`);
   }
  }
 
+ pushLog("<br>🏁 FIM DA BATALHA");
  showResult(A,B);
 }
 
-/* resultado final */
+/* resultado */
 
 function showResult(A,B){
 
@@ -262,24 +318,22 @@ function showResult(A,B){
  const winner=A.cur>0?A:B;
 
  overlay.style.display="flex";
+ logCard.style.display="block";
 
  bigCard.innerHTML=`
 <h2>🏆 ${winner.name} venceu</h2>
 <img src="${img(winner.name)}" width=200>
 
 <div class="report">
-<b>Vantagem de tipo:</b><br>
-${vantagem}
-</div>
-
-<div class="report">
-<b>${A.name}</b><br>
-HP ${A.hp} | ATK ${A.attack} | DEF ${A.defense} | SPD ${A.speed}<br><br>
-
-<b>${B.name}</b><br>
-HP ${B.hp} | ATK ${B.attack} | DEF ${B.defense} | SPD ${B.speed}
+<b>Vantagem de tipo:</b><br>${vantagem}
 </div>
 `;
+
+ logCard.innerHTML="<b>📜 Log da batalha</b><br><br>"+battleLogs.join("<br>");
+
+ setTimeout(()=>{
+   logCard.style.maxHeight = bigCard.offsetHeight+"px";
+ },50);
 }
 
 /* load */
@@ -310,5 +364,6 @@ Papa.parse("pokemon.csv",{
  }
 });
 </script>
+
 </body>
 </html>
